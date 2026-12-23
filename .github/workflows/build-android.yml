@@ -1,4 +1,3 @@
-
 name: Build LEMBUR PEUTING APK
 
 on:
@@ -9,38 +8,66 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container:
-      image: barichello/godot-ci:4.3
-
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract project
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;23.2.8568313" "cmake;3.22.1"
+
+      - name: Download Godot 4.3 editor and export templates
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip -d godot-bin
+          sudo install -m 0755 godot-bin/Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -q Godot_v4.3-stable_export_templates.tpz -d godot-templates
+          cp -a godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          echo '4.3.stable' > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+
+      - name: Extract game source
         run: |
           unzip -o LEMBUR_PEUTING_Source.zip
-          ls -la LemburPeuting
+          test -f LemburPeuting/project.godot
+          test -f LemburPeuting/export_presets.cfg
 
-      - name: Prepare Godot templates
+      - name: Create Android debug keystore
         run: |
-          mkdir -p /root/.local/share/godot/export_templates
-          mkdir -p /root/.config
-          cp -r /root/.config/godot /root/.config/godot-ci 2>/dev/null || true
-          ls -la /root/.local/share/godot/export_templates/
+          mkdir -p "$GITHUB_WORKSPACE/.android"
+          keytool -genkeypair -keystore "$GITHUB_WORKSPACE/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Import project
-        run: |
-          godot --headless --editor --path LemburPeuting --quit
+      - name: Import Godot project
+        run: godot --headless --editor --path LemburPeuting --quit
 
       - name: Export Android APK
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/.android/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
           mkdir -p LemburPeuting/build
           godot --headless --path LemburPeuting \
-            --export-debug "Android" \
-            LemburPeuting/build/LEMBUR_PEUTING.apk
+            --export-debug "Android" LemburPeuting/build/LEMBUR_PEUTING.apk
+          test -s LemburPeuting/build/LEMBUR_PEUTING.apk
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: LEMBUR-PEUTING-APK
           path: LemburPeuting/build/LEMBUR_PEUTING.apk
+          if-no-files-found: error
