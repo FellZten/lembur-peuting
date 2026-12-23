@@ -10,23 +10,34 @@ jobs:
   build:
     runs-on: ubuntu-latest
     container:
-      image: barichello/godot-ci:4.3.0
+      image: barichello/godot-ci:4.3
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract game source
+      - name: Extract project
         run: |
           unzip -o LEMBUR_PEUTING_Source.zip
-          cd LemburPeuting
-          mkdir -p build
+          ls -la LemburPeuting
 
-      - name: Build Android APK
-        working-directory: LemburPeuting
+      - name: Prepare Godot templates
         run: |
-          godot --headless --editor --path . --quit
-          godot --headless --path . --export-debug Android build/LEMBUR_PEUTING.apk
+          mkdir -p /root/.local/share/godot/export_templates
+          mkdir -p /root/.config
+          cp -r /root/.config/godot /root/.config/godot-ci 2>/dev/null || true
+          ls -la /root/.local/share/godot/export_templates/
+
+      - name: Import project
+        run: |
+          godot --headless --editor --path LemburPeuting --quit
+
+      - name: Export Android APK
+        run: |
+          mkdir -p LemburPeuting/build
+          godot --headless --path LemburPeuting \
+            --export-debug "Android" \
+            LemburPeuting/build/LEMBUR_PEUTING.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
